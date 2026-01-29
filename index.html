@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>導管規格查詢與數據追蹤系統</title>
+    <style>
+        body { font-family: "Microsoft JhengHei", sans-serif; background-color: #f0f2f5; padding: 20px; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        h2 { color: #1a73e8; text-align: center; border-bottom: 2px solid #e8f0fe; padding-bottom: 10px; }
+        .form-section { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #555; }
+        input, select { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        
+        .btn-group { display: flex; gap: 10px; margin-top: 10px; }
+        button { flex: 1; padding: 15px; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .btn-search { background-color: #1a73e8; color: white; }
+        .btn-export { background-color: #34a853; color: white; }
+        button:hover { opacity: 0.9; }
+
+        .result-card { background: #f8f9fa; padding: 20px; border-radius: 10px; margin-top: 25px; display: none; border: 1px solid #dee2e6; }
+        .result-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; }
+        .value { font-weight: bold; color: #1a73e8; }
+        .warning-box { background: #fff4f4; border-left: 5px solid #d93025; padding: 12px; margin-top: 15px; color: #d93025; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>導管規格查詢與需求紀錄</h2>
+    
+    <div class="form-section">
+        <div>
+            <label>客戶詢價外徑 (mm)</label>
+            <input type="number" id="sizeMm" placeholder="例如: 2.5" step="0.01">
+        </div>
+        <div>
+            <label>材質硬度</label>
+            <select id="hardness">
+                <option value="Very Soft">Very Soft (75A以下)</option>
+                <option value="Soft">Soft (75A~85A)</option>
+                <option value="Medium">Medium (88A~65D)</option>
+                <option value="Hard">Hard (65D~75D)</option>
+                <option value="Very Hard">Very Hard (75D以上)</option>
+            </select>
+        </div>
+        <div style="grid-column: span 2;">
+            <label>詢價長度 (meters)</label>
+            <input type="number" id="length" placeholder="請輸入長度">
+        </div>
+    </div>
+
+    <div class="btn-group">
+        <button class="btn-search" onclick="performSearch()">立即查詢並存檔</button>
+        <button class="btn-export" onclick="exportToCSV()">導出月報紀錄 (.csv)</button>
+    </div>
+
+    <div id="resultArea" class="result-card">
+        <div class="result-row"><span>對應種類:</span> <span id="resType" class="value">-</span></div>
+        <div class="result-row"><span>換算尺寸:</span> <span id="resFr" class="value">-</span></div>
+        <div class="result-row"><span>材料理論用量:</span> <span id="resMaterial" class="value">-</span></div>
+        <div id="msgBox"></div>
+    </div>
+</div>
+
+<script>
+// 每次查詢都會自動存入瀏覽器的 LocalStorage
+function performSearch() {
+    const mm = parseFloat(document.getElementById('sizeMm').value);
+    const hardness = document.getElementById('hardness').value;
+    const length = parseFloat(document.getElementById('length').value) || 0;
+    
+    if (isNaN(mm) || mm <= 0) return alert("請輸入正確尺寸");
+
+    const fr = (mm * 3).toFixed(1);
+    let type, unitWeight, moq, status;
+
+    // 邏輯判定 (與原圖一致)
+    if (mm < 1) { type = "Micro catheter"; unitWeight = 1; moq = 5000; status = (hardness.includes("Hard")) ? "Sample Only" : "X"; }
+    else if (mm < 2) { type = "Small catheter"; unitWeight = 2; moq = 3000; status = (hardness === "Very Soft") ? "X" : "O"; }
+    else if (mm < 3) { type = "General catheter"; unitWeight = 3; moq = 2000; status = "O"; }
+    else if (mm < 5) { type = "Large catheter"; unitWeight = 5; moq = 1000; status = (hardness === "Soft" || hardness === "Medium") ? "O" : "Sample Only"; }
+    else { type = "Big catheter"; unitWeight = 10; moq = 500; status = "Sample Only"; }
+
+    const material = ((unitWeight / 1000) * length).toFixed(2);
+    
+    // 顯示結果
+    document.getElementById('resultArea').style.display = 'block';
+    document.getElementById('resType').innerText = `${type} (${status})`;
+    document.getElementById('resFr').innerText = `${fr} Fr`;
+    document.getElementById('resMaterial').innerText = `${material} kg`;
+
+    // 儲存紀錄
+    const record = {
+        date: new Date().toLocaleString(),
+        size_mm: mm,
+        size_fr: fr,
+        type: type,
+        hardness: hardness,
+        length: length,
+        status: status,
+        material_kg: material
+    };
+    let history = JSON.parse(localStorage.getItem('catheter_logs') || '[]');
+    history.push(record);
+    localStorage.setItem('catheter_logs', JSON.stringify(history));
+}
+
+// 導出 CSV 功能
+function exportToCSV() {
+    const history = JSON.parse(localStorage.getItem('catheter_logs') || '[]');
+    if (history.length === 0) return alert("目前沒有紀錄可導出");
+
+    let csvContent = "\ufeff日期,外徑(mm),尺寸(Fr),種類,硬度,長度(m),狀態,理論用量(kg)\n";
+    history.forEach(r => {
+        csvContent += `${r.date},${r.size_mm},${r.size_fr},${r.type},${r.hardness},${r.length},${r.status},${r.material_kg}\n`;
+    });
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute("download", `導管需求月報紀錄_${new Date().getMonth()+1}月.csv`);
+    link.click();
+}
+</script>
+</body>
+</html>
